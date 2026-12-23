@@ -15,6 +15,7 @@ require (
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
 	google.golang.org/protobuf v1.34.2
 	gvisor.dev/gvisor v0.0.0-20250503011706-39ed1f5ac29c
+	lukechampine.com/blake3 v1.5.3
 )
 
 require (
@@ -23,6 +24,7 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/juju/ratelimit v1.0.2 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
+	github.com/klauspost/cpuid/v2 v2.0.9 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/metacubex/utls v1.8.7 // indirect
 	github.com/molecule-man/go-brrr v1.2.0 // indirect

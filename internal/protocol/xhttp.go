@@ -116,6 +116,8 @@ func (s *Server) xhttpInit() {
 }
 
 func (s *Server) closeXHTTP() {
+	// Synchronises with (or permanently prevents) a concurrent xhttpInit.
+	s.xhttp.once.Do(func() {})
 	if s.xhttp.srv != nil {
 		_ = s.xhttp.ln.Close()
 		_ = s.xhttp.srv.Close()
@@ -126,6 +128,9 @@ func (s *Server) closeXHTTP() {
 // waits until it is done with it.
 func (s *Server) serveXHTTPConn(conn net.Conn) {
 	s.xhttpInit()
+	if s.xhttp.ln == nil { // closed before the first connection was served
+		return
+	}
 	_ = conn.SetDeadline(time.Time{})
 	done := make(chan struct{})
 	var c net.Conn

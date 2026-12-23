@@ -22,6 +22,7 @@ import (
 	"github.com/xmg665/xoga/internal/acl"
 	"github.com/xmg665/xoga/internal/config"
 	"github.com/xmg665/xoga/internal/stats"
+	"github.com/xmg665/xoga/internal/vlessenc"
 )
 
 // UniProxyClient implements V2Board / NewV2Board / Xboard `/api/v1/server/UniProxy/*` with ETag caching.
@@ -151,6 +152,9 @@ type uniConfigResp struct {
 	Host            string            `json:"host"`
 	ServerName      string            `json:"server_name"`
 	Flow            string            `json:"flow"`
+	Decryption      string            `json:"decryption"`          // Xboard: complete Xray string
+	Encryption      string            `json:"encryption"`          // V2Board: method name
+	EncSettings     json.RawMessage   `json:"encryption_settings"` // V2Board: mode, ticket, keys
 	Version         int               `json:"version"`
 	UpMbps          int               `json:"up_mbps"`
 	DownMbps        int               `json:"down_mbps"`
@@ -177,6 +181,38 @@ type uniConfigResp struct {
 		PushInterval any `json:"push_interval"`
 		PullInterval any `json:"pull_interval"`
 	} `json:"base_config"`
+}
+
+// vlessDecryption returns the Xray "decryption" string of a VLESS node, or "" when encryption is
+// off. Xboard sends the string itself; V2Board sends the method and its parameters separately
+// (and may send parameters while the method is null, which means off).
+func vlessDecryption(decryption, encryption string, settings json.RawMessage) (string, error) {
+	if vlessenc.Enabled(decryption) {
+		return strings.TrimSpace(decryption), nil
+	}
+	encryption = strings.TrimSpace(encryption)
+	// A dot means the client-side string (public key), which says nothing usable to a server.
+	if !vlessenc.Enabled(encryption) || strings.Contains(encryption, ".") {
+		return "", nil
+	}
+	var es struct {
+		Mode          string `json:"mode"`
+		Ticket        string `json:"ticket"`
+		ServerPadding string `json:"server_padding"`
+		PrivateKey    string `json:"private_key"`
+	}
+	if err := json.Unmarshal(settings, &es); err != nil || strings.TrimSpace(es.PrivateKey) == "" {
+		// Serving plain VLESS instead would silently break every client.
+		return "", fmt.Errorf("vless encryption %q is enabled on the panel but encryption_settings has no usable private_key", encryption)
+	}
+	parts := []string{encryption, strings.TrimSpace(es.Mode), strings.TrimSpace(es.Ticket)}
+	if parts[2] == "" {
+		parts[2] = "0s"
+	}
+	if p := strings.Trim(strings.TrimSpace(es.ServerPadding), "."); p != "" {
+		parts = append(parts, p)
+	}
+	return strings.Join(append(parts, strings.TrimSpace(es.PrivateKey)), "."), nil
 }
 
 func normalizeHy2Obfs(raw string) string {
@@ -345,6 +381,14 @@ func (c *UniProxyClient) FetchNodeConfig(ctx context.Context) (*NodeSpec, error)
 	}
 	if spec.ServerName == "" && raw.Host != "" {
 		spec.ServerName = raw.Host
+	}
+
+	if proto == "vless" {
+		dec, err := vlessDecryption(raw.Decryption, raw.Encryption, raw.EncSettings)
+		if err != nil {
+			return nil, err
+		}
+		spec.VLESSDecryption = dec
 	}
 
 	// Parse AnyTLS padding_scheme (either string or []string in Xboard)

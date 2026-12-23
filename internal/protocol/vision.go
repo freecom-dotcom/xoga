@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"github.com/xtls/reality"
+
+	"github.com/xmg665/xoga/internal/vlessenc"
 )
 
 const (
@@ -318,6 +320,9 @@ func (v *visionConn) switchToDirectReaderLocked() {
 
 func extractOuterTLSBuffered(c net.Conn) (net.Conn, []byte) {
 	switch tc := c.(type) {
+	case *vlessenc.Conn:
+		// With VLESS Encryption only that layer is bypassed; TLS or REALITY below it stays.
+		return tc.Penetrate()
 	case *reality.Conn:
 		extra := drainTLSStructBuffers(reflect.ValueOf(tc).Elem())
 		return tc.NetConn(), extra

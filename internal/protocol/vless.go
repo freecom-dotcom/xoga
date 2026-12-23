@@ -16,17 +16,38 @@ import (
 
 	"github.com/xmg665/xoga/internal/acl"
 	"github.com/xmg665/xoga/internal/bufpool"
+	"github.com/xmg665/xoga/internal/logger"
 	"github.com/xmg665/xoga/internal/relay"
 	"github.com/xmg665/xoga/internal/stats"
+	"github.com/xmg665/xoga/internal/vlessenc"
 )
 
 // handleVLESS processes VLESS v0 TCP (0x01), UDP (0x02), and Mux/XUDP (0x03) connections.
 // Wire format: Ver(1)==0 | UUID(16) | AddonLen(1) | Addon(N) | Cmd(1) | [Port(2) | AddrType(1) | Addr when Cmd != 0x03]
 func (s *Server) handleVLESS(conn net.Conn) {
+	encrypted := s.vlessEnc != nil
+	if encrypted {
+		enc, ok := s.acceptVLESSEncryption(conn)
+		if !ok {
+			return
+		}
+		conn = enc
+	}
 	br := bufio.NewReaderSize(conn, 2048)
 
 	// Validate version + UUID without consuming them so non-VLESS traffic can go to fallback_addr.
-	hdr, ok, rerr := peekAuthHeader(br, 18)
+	var hdr []byte
+	var ok bool
+	var rerr error
+	if encrypted {
+		// The peer proved it knows the node's key, so waiting for a split header reveals nothing.
+		if hdr, rerr = br.Peek(18); rerr != nil {
+			return
+		}
+		ok = true
+	} else {
+		hdr, ok, rerr = peekAuthHeader(br, 18)
+	}
 	if rerr != nil && br.Buffered() == 0 {
 		drainProbe(conn)
 		return
@@ -40,6 +61,11 @@ func (s *Server) handleVLESS(conn net.Conn) {
 		}
 	}
 	if user == nil || user.IsDisabled() {
+		if encrypted { // like Xray, fallbacks do not apply to encrypted nodes
+			s.noteAuthFailure(conn)
+			drainProbe(conn)
+			return
+		}
 		s.rejectWithFallback(conn, bufferedBytes(br), br)
 		return
 	}
@@ -140,6 +166,33 @@ func (s *Server) handleVLESS(conn net.Conn) {
 		var r io.Reader = br
 		s.handleVLESSUDP(respConn, r, user, destHost, destPort)
 	}
+}
+
+// vlessEncHandshakeWait bounds the VLESS Encryption handshake on every transport, including XHTTP
+// request bodies, whose reads do not honour deadlines.
+const vlessEncHandshakeWait = 12 * time.Second
+
+func (s *Server) acceptVLESSEncryption(conn net.Conn) (net.Conn, bool) {
+	guard := time.AfterFunc(vlessEncHandshakeWait, func() { _ = conn.Close() })
+	enc, err := s.vlessEnc.Handshake(conn)
+	if !guard.Stop() && err == nil {
+		return nil, false
+	}
+	if err == nil {
+		return enc, true
+	}
+	logger.Debugf("vless encryption handshake from %s failed: %v", conn.RemoteAddr(), err)
+	var ne net.Error
+	switch {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed), errors.As(err, &ne):
+		return nil, false // the peer went away or stalled
+	case errors.Is(err, vlessenc.ErrExpiredTicket):
+		// A normal client resuming after a restart: not an authentication failure.
+	default:
+		s.noteAuthFailure(conn)
+	}
+	drainProbe(conn)
+	return nil, false
 }
 
 // parseVLESSAddr parses VLESS/VMess address format: 0x01=IPv4, 0x02=Domain, 0x03=IPv6.

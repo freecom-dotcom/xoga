@@ -33,6 +33,7 @@ type NodeSpec struct {
 	TLSMode         int    // 0: none, 1: tls, 2: reality
 	ServerName      string
 	Flow            string // e.g. xtls-rprx-vision
+	VLESSDecryption string // VLESS Encryption server setting (Xray "decryption" string); empty or "none" = off
 	PullInterval    int
 	PushInterval    int
 	Routes          []acl.DynamicRoute

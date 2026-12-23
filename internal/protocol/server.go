@@ -37,6 +37,7 @@ import (
 	"github.com/xmg665/xoga/internal/sniff"
 	"github.com/xmg665/xoga/internal/stats"
 	"github.com/xmg665/xoga/internal/transport"
+	"github.com/xmg665/xoga/internal/vlessenc"
 )
 
 // SSUserEntry precomputes Shadowsocks master keys & SS2022 EIH identity blocks once on user sync
@@ -324,6 +325,7 @@ type Server struct {
 	shadowTLS     *shadowtls.Service
 	mieru         *mieruproto.Mux
 	ssr           *ssrState
+	vlessEnc      *vlessenc.Server // nil when VLESS Encryption is off
 	xhttp         xhttpState
 	mieruUsersSum atomic.Uint64
 	hy2Listener   *quic.Listener
@@ -438,6 +440,13 @@ func NewServer(cfg *config.Config, spec *panel.NodeSpec, tracker *stats.Tracker,
 				s.ssPSKBlk = blk
 			}
 		}
+	}
+	if spec.Protocol == "vless" && vlessenc.Enabled(spec.VLESSDecryption) {
+		enc, err := vlessenc.NewServer(spec.VLESSDecryption)
+		if err != nil {
+			return nil, err
+		}
+		s.vlessEnc = enc
 	}
 	s.userIdx.Store(initialIdx)
 	return s, nil
@@ -561,8 +570,8 @@ func (s *Server) Start() error {
 		}
 	}
 
-	logger.Infof("Inbound started: node=%d protocol=%s addr=%s network=%s tls=%v reality=%v zerocopy=%v",
-		s.cfg.NodeID, s.spec.Protocol, addr, s.spec.Network, needTLS, needReality, s.cfg.EnableZeroCopy)
+	logger.Infof("Inbound started: node=%d protocol=%s addr=%s network=%s tls=%v reality=%v vlessenc=%v zerocopy=%v",
+		s.cfg.NodeID, s.spec.Protocol, addr, s.spec.Network, needTLS, needReality, s.vlessEnc != nil, s.cfg.EnableZeroCopy)
 	return nil
 }
 
@@ -573,6 +582,9 @@ func (s *Server) Close() {
 	s.legacy.close()
 	s.closeTUIC()
 	s.closeXHTTP()
+	if s.vlessEnc != nil {
+		s.vlessEnc.Close()
+	}
 	if s.mieru != nil {
 		// Mux.Close frees the sockets at once but then waits for its
 		// maintenance ticker (up to ~10s); don't hold node shutdown for that.

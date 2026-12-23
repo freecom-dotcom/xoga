@@ -677,6 +677,7 @@ func listenerNeedsRestart(oldSpec, newSpec *panel.NodeSpec) bool {
 		oldSpec.TLSMode != newSpec.TLSMode ||
 		oldSpec.ServerName != newSpec.ServerName ||
 		oldSpec.Flow != newSpec.Flow ||
+		oldSpec.VLESSDecryption != newSpec.VLESSDecryption ||
 		oldSpec.RealityDest != newSpec.RealityDest ||
 		oldSpec.RealityPrivateKey != newSpec.RealityPrivateKey ||
 		!slices.Equal(oldSpec.RealityShortIDs, newSpec.RealityShortIDs) ||
