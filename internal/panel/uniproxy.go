@@ -952,6 +952,8 @@ func applySSPlugin(spec *NodeSpec, obfs string, settings json.RawMessage, plugin
 		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
 		if ok {
 			kv[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+		} else if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
+			kv[k] = "true" // bare flags such as `mux` or `tls`
 		}
 	}
 	switch p := strings.ToLower(strings.TrimSpace(plugin)); {
@@ -962,6 +964,17 @@ func applySSPlugin(spec *NodeSpec, obfs string, settings json.RawMessage, plugin
 		if v, err := strconv.Atoi(kv["version"]); err == nil {
 			spec.SSShadowTLSVersion = v
 		}
+	case p == "gost-plugin" || p == "gost":
+		switch strings.ToLower(kv["mode"]) {
+		case "", "websocket", "ws", "mws", "wss", "mwss":
+		default:
+			spec.SSPluginUnsupported = p + " mode=" + kv["mode"]
+			return
+		}
+		spec.SSObfs = "gost_plugin"
+		spec.SSObfsHost = kv["host"]
+		spec.SSPluginPath = kv["path"]
+		spec.SSPluginTLS = kv["tls"] == "true" || kv["tls"] == "1" || strings.HasSuffix(strings.ToLower(kv["mode"]), "wss")
 	case strings.Contains(p, "obfs"):
 		if m := kv["obfs"]; m != "" {
 			spec.SSObfs = m
@@ -969,6 +982,8 @@ func applySSPlugin(spec *NodeSpec, obfs string, settings json.RawMessage, plugin
 		if h := kv["obfs-host"]; h != "" {
 			spec.SSObfsHost = h
 		}
+	case p != "" && p != "none":
+		spec.SSPluginUnsupported = p
 	}
 }
 

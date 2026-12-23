@@ -19,3 +19,23 @@ func TestApplySSPluginFromPanel(t *testing.T) {
 		t.Fatalf("xboard obfs: %+v", s)
 	}
 }
+
+func TestApplySSPluginGost(t *testing.T) {
+	s := &NodeSpec{}
+	applySSPlugin(s, "", nil, "gost-plugin", "mode=websocket;host=a.example.com;path=/api/x;mux")
+	if s.SSObfs != "gost_plugin" || s.SSObfsHost != "a.example.com" || s.SSPluginPath != "/api/x" || s.SSPluginTLS || s.SSPluginUnsupported != "" {
+		t.Fatalf("%+v", s)
+	}
+	s = &NodeSpec{}
+	applySSPlugin(s, "", nil, "gost-plugin", "mode=websocket;tls;path=/")
+	if !s.SSPluginTLS {
+		t.Fatal("bare tls flag ignored")
+	}
+	for _, c := range [][2]string{{"gost-plugin", "mode=quic"}, {"v2ray-plugin", "mode=websocket"}} {
+		s = &NodeSpec{}
+		applySSPlugin(s, "", nil, c[0], c[1])
+		if s.SSObfs != "" || s.SSPluginUnsupported == "" {
+			t.Fatalf("%v must be reported unsupported: %+v", c, s)
+		}
+	}
+}

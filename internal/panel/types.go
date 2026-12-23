@@ -66,6 +66,9 @@ type NodeSpec struct {
 
 	SSObfs              string // shadow_tls | simple_obfs_http | simple_obfs_tls (raw panel value)
 	SSObfsHost          string
+	SSPluginPath        string // gost-plugin WebSocket path ("" accepts any)
+	SSPluginTLS         bool   // gost-plugin clients connect with wss
+	SSPluginUnsupported string // plugin name from the panel that xoga cannot serve
 	SSShadowTLSVersion  int
 	SSShadowTLSPassword string
 	SSShadowTLSServer   string

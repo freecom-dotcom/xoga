@@ -545,11 +545,12 @@ func (s *Server) Start() error {
 		logger.Infof("[node %d] VMess auth mode: auto (AEAD + legacy MD5)", s.cfg.NodeID)
 	}
 
+	s.warnSSPlugin(needTLS)
 	s.wg.Add(1)
 	go s.acceptLoop()
 
 	// Start native UDP listener for Shadowsocks (classic AEAD and 2022) over raw network
-	if s.spec.Protocol == "shadowsocks" && (s.spec.Network == "" || s.spec.Network == "tcp") && !needTLS && !needReality {
+	if s.spec.Protocol == "shadowsocks" && (s.spec.Network == "" || s.spec.Network == "tcp") && (!needTLS || s.ssObfs() == ssObfsGost) && !needReality {
 		udpConn, err := net.ListenPacket("udp", addr)
 		if err != nil {
 			logger.Warnf("Shadowsocks UDP listen %s failed (TCP still active): %v", addr, err)
@@ -639,34 +640,13 @@ func (s *Server) handleConn(conn net.Conn) {
 		s.serveXHTTPConn(conn)
 		return
 	}
+	if s.ssObfs() == ssObfsGost {
+		s.serveSSGost(conn)
+		return
+	}
 	if s.spec.Network == "ws" || s.spec.Network == "httpupgrade" {
-		// Never conflate L4 ProxyProtocol with L7 HTTP forwarded headers: L4 relays pass
-		// real client IP via PROXY header and do not strip client-spoofed CF-Connecting-IP/XFF.
-		// Trust forwarded headers only when trust_forwarded_ip=true, peer is loopback/private,
-		// or peer matches explicitly configured trusted_proxy_cidrs.
-		opts := transport.WSAcceptOptions{
-			ExpectedPath:      s.spec.WSPath,
-			TrustAllForwarded: s.cfg.TrustForwardedIP,
-			TrustedCIDRs:      s.trustedProxyCIDRs,
-			HeaderMode:        s.forwardedIPHeader,
-			CaptureRejects:    s.cfg.FallbackAddr != "" || len(s.cfg.FallbackRules) > 0,
-			Heartbeat:         time.Duration(s.cfg.WSHeartbeat) * time.Second,
-			Raw:               s.spec.Network == "httpupgrade",
-		}
-		if opts.Raw {
-			opts.Heartbeat = 0
-		}
-		if s.cfg.WSCheckHost && strings.TrimSpace(s.spec.WSHost) != "" {
-			opts.ExpectedHosts = strings.Split(s.spec.WSHost, ",")
-		}
-		wsConn, err := transport.AcceptWebSocketWithOptions(conn, opts)
-		if err != nil {
-			logger.Debugf("ws upgrade failed from %s: %v", conn.RemoteAddr(), err)
-			var rej *transport.WSRejectError
-			if errors.As(err, &rej) {
-				_ = conn.SetDeadline(time.Time{})
-				s.rejectWithFallback(conn, rej.Consumed, conn)
-			}
+		wsConn, ok := s.upgradeWS(conn, s.spec.WSPath, s.spec.WSHost, s.spec.Network == "httpupgrade")
+		if !ok {
 			return
 		}
 		conn = wsConn
@@ -679,6 +659,41 @@ func (s *Server) handleConn(conn net.Conn) {
 		return
 	}
 	s.dispatchStream(conn)
+}
+
+// upgradeWS performs the server side of a WebSocket (or raw HTTPUpgrade) handshake. When it
+// returns false the connection has already been answered or handed to the fallback.
+func (s *Server) upgradeWS(conn net.Conn, path, host string, raw bool) (net.Conn, bool) {
+	// Never conflate L4 ProxyProtocol with L7 HTTP forwarded headers: L4 relays pass
+	// real client IP via PROXY header and do not strip client-spoofed CF-Connecting-IP/XFF.
+	// Trust forwarded headers only when trust_forwarded_ip=true, peer is loopback/private,
+	// or peer matches explicitly configured trusted_proxy_cidrs.
+	opts := transport.WSAcceptOptions{
+		ExpectedPath:      path,
+		TrustAllForwarded: s.cfg.TrustForwardedIP,
+		TrustedCIDRs:      s.trustedProxyCIDRs,
+		HeaderMode:        s.forwardedIPHeader,
+		CaptureRejects:    s.cfg.FallbackAddr != "" || len(s.cfg.FallbackRules) > 0,
+		Heartbeat:         time.Duration(s.cfg.WSHeartbeat) * time.Second,
+		Raw:               raw,
+	}
+	if opts.Raw {
+		opts.Heartbeat = 0
+	}
+	if s.cfg.WSCheckHost && strings.TrimSpace(host) != "" {
+		opts.ExpectedHosts = strings.Split(host, ",")
+	}
+	wsConn, err := transport.AcceptWebSocketWithOptions(conn, opts)
+	if err != nil {
+		logger.Debugf("ws upgrade failed from %s: %v", conn.RemoteAddr(), err)
+		var rej *transport.WSRejectError
+		if errors.As(err, &rej) {
+			_ = conn.SetDeadline(time.Time{})
+			s.rejectWithFallback(conn, rej.Consumed, conn)
+		}
+		return nil, false
+	}
+	return wsConn, true
 }
 
 // dispatchStream runs the node's protocol handler on an accepted (and transport-unwrapped) stream.

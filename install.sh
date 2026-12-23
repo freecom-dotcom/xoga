@@ -5,7 +5,7 @@ green='\033[0;32m'
 yellow='\033[0;33m'
 plain='\033[0m'
 
-REPO="xmg665/xoga"
+REPO="freecom-dotcom/xoga"
 
 # check root
 [[ $EUID -ne 0 ]] && echo -e "${red}错误：${plain} 必须使用 root 用户运行此脚本！\n" && exit 1
@@ -59,6 +59,40 @@ check_status() {
         return 0
     fi
     return 1
+}
+
+# 配置是否已填好面板地址与密钥
+conf_ready() {
+    grep -Eq '^[[:space:]]*webapi_url[[:space:]]*=[[:space:]]*[^[:space:]#]' "$1" 2>/dev/null &&
+        grep -Eq '^[[:space:]]*webapi_key[[:space:]]*=[[:space:]]*[^[:space:]#]' "$1" 2>/dev/null
+}
+
+# 启动 /etc/xoga 下已填好的配置：xoga.conf 为默认实例，其余 <name>.conf 为 xoga@<name> 多开实例
+start_uploaded_configs() {
+    local conf name unit started=()
+    for conf in /etc/xoga/*.conf; do
+        [[ -f "${conf}" ]] || continue
+        name="$(basename "${conf}" .conf)"
+        unit="xoga@${name}"
+        [[ "${name}" == "xoga" ]] && unit="xoga"
+        if ! conf_ready "${conf}"; then
+            echo -e "${yellow}${conf} 未填写 webapi_url / webapi_key，跳过启动${plain}"
+            continue
+        fi
+        chmod 600 "${conf}"
+        systemctl enable "${unit}" >/dev/null 2>&1 || true
+        systemctl restart "${unit}" || true
+        started+=("${unit}")
+    done
+    [[ ${#started[@]} -eq 0 ]] && return
+    sleep 3
+    for unit in "${started[@]}"; do
+        if systemctl is-active --quiet "${unit}"; then
+            echo -e "${green}${unit} 启动成功${plain}"
+        else
+            echo -e "${red}${unit} 启动失败，请运行 journalctl -u ${unit} -n 50 查看原因${plain}"
+        fi
+    done
 }
 
 install_xoga() {
@@ -159,7 +193,13 @@ install_xoga() {
         cp /usr/local/xoga/xoga.conf /etc/xoga/xoga.conf
         chmod 640 /etc/xoga/xoga.conf
         echo -e "${yellow}首次全新安装，已生成默认配置 /etc/xoga/xoga.conf${plain}"
-    elif [[ ${was_default_active} -eq 1 && -f /etc/xoga/xoga.conf ]]; then
+        # 只上传了多开实例配置时也要启动它们
+        start_uploaded_configs
+    elif [[ ${is_upgrade} -eq 0 ]]; then
+        echo -e "${green}检测到已上传的 /etc/xoga 配置，直接启动...${plain}"
+        start_uploaded_configs
+    elif [[ -f /etc/xoga/xoga.conf ]] && { [[ ${was_default_active} -eq 1 ]] ||
+        { [[ ${was_default_enabled} -eq 1 ]] && conf_ready /etc/xoga/xoga.conf; }; }; then
         systemctl restart xoga
         sleep 1
         if check_status; then

@@ -686,5 +686,13 @@ func listenerNeedsRestart(oldSpec, newSpec *panel.NodeSpec) bool {
 		oldSpec.Hy2DownMbps != newSpec.Hy2DownMbps ||
 		oldSpec.Hy2UpMbps != newSpec.Hy2UpMbps ||
 		oldSpec.Hy2IgnoreClientBW != newSpec.Hy2IgnoreClientBW ||
-		oldSpec.AnyTLSPaddingScheme != newSpec.AnyTLSPaddingScheme
+		oldSpec.AnyTLSPaddingScheme != newSpec.AnyTLSPaddingScheme ||
+		oldSpec.SSObfs != newSpec.SSObfs ||
+		oldSpec.SSObfsHost != newSpec.SSObfsHost ||
+		oldSpec.SSPluginPath != newSpec.SSPluginPath ||
+		oldSpec.SSPluginTLS != newSpec.SSPluginTLS ||
+		oldSpec.SSPluginUnsupported != newSpec.SSPluginUnsupported ||
+		oldSpec.SSShadowTLSVersion != newSpec.SSShadowTLSVersion ||
+		oldSpec.SSShadowTLSPassword != newSpec.SSShadowTLSPassword ||
+		oldSpec.SSShadowTLSServer != newSpec.SSShadowTLSServer
 }

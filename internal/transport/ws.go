@@ -998,13 +998,34 @@ func (w *wsConn) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	return w.writeFrame(net.Buffers{nil, p}, len(p))
+}
+
+// WriteBuffers sends all parts of v as one binary frame without copying them. smux uses it
+// instead of allocating a 64 KiB send buffer per session.
+func (w *wsConn) WriteBuffers(v [][]byte) (int, error) {
+	bufs := make(net.Buffers, 1, len(v)+1)
+	n := 0
+	for _, b := range v {
+		if len(b) > 0 {
+			bufs = append(bufs, b)
+			n += len(b)
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return w.writeFrame(bufs, n)
+}
+
+// writeFrame fills bufs[0] with the header of an n-byte binary frame and writes bufs.
+func (w *wsConn) writeFrame(bufs net.Buffers, n int) (int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
 
 	var hdr [10]byte
 	hdr[0] = 0x82 // FIN=1, Opcode=2 (binary)
 	hdrLen := 2
-	n := len(p)
 	switch {
 	case n < 126:
 		hdr[1] = byte(n)
@@ -1020,7 +1041,7 @@ func (w *wsConn) Write(p []byte) (int, error) {
 
 	// Use net.Buffers (writev / scatter-gather I/O) against unwrapped *net.TCPConn
 	// so even under ProxyProtocol (`proxy_protocol=true`), WS header + payload emit in 1 single writev(2) syscall!
-	bufs := net.Buffers{hdr[:hdrLen], p}
+	bufs[0] = hdr[:hdrLen]
 	if _, err := bufs.WriteTo(w.rawWriter); err != nil {
 		return 0, err
 	}

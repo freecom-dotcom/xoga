@@ -101,7 +101,9 @@ func BuildRealityListener(inner net.Listener, opts RealityOptions) (net.Listener
 		ServerNames: serverNames,
 		PrivateKey:  privKey,
 		ShortIds:    shortIDs,
-		MaxTimeDiff: 2 * time.Minute,
+		// No client clock limit, same default as Xray and sing-box: phones and routers with a
+		// wrong clock are common and would otherwise be forwarded to the camouflage site.
+		MaxTimeDiff: 0,
 		// Like Xray: REALITY must not issue TLS session tickets. With tickets enabled the
 		// forged handshake sends a NewSessionTicket that uTLS clients using Chrome/Safari/
 		// randomized fingerprints reject ("tls: unexpected message"), breaking every connection.

@@ -8,7 +8,7 @@
 
 ### 1. 标准一键安装
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh)
 ```
 安装完成后会自动生成默认配置文件 `/etc/xoga/xoga.conf`、`routes.toml`、`dns.yml`、`blockList`、`whiteList`，并注册开机自启服务 `xoga.service`。
 
@@ -16,7 +16,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh)
 
 #### 对接 V2Board / Xboard / NewV2Board
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh) \
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh) \
   type=xboard \
   server_type=vless \
   node_id=1 \
@@ -26,7 +26,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh) \
 
 #### 对接 SSPanel-UIM / Metron（支持单进程同时跑几十个节点！）
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh) \
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh) \
   type=sspanel-uim \
   server_type=v2ray \
   node_id=781,782,783,784,785 \
@@ -87,7 +87,7 @@ xoga log aomen -f
 
 ```bash
 # 1. 安装 xoga
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh)
 
 # 2. 直接复用现有 soga 配置与分流规则
 cp -f /etc/soga/soga.conf /etc/xoga/xoga.conf
@@ -195,7 +195,7 @@ docker compose pull && docker compose up -d   # 一键拉取最新镜像并平�
 如果服务器不方便拉取 `ghcr.io`，可直接在本地 10 秒构建镜像：
 
 ```bash
-git clone https://github.com/xmg665/xoga.git
+git clone https://github.com/freecom-dotcom/xoga.git
 cd xoga
 docker build -t xoga:latest .
 

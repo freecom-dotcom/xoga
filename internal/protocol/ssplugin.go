@@ -32,6 +32,7 @@ const (
 	ssObfsShadowTLS = "shadow_tls"
 	ssObfsHTTP      = "simple_obfs_http"
 	ssObfsTLS       = "simple_obfs_tls"
+	ssObfsGost      = "gost_plugin"
 )
 
 // NormalizeSSObfs maps panel / heki / SIP003 spellings to the internal names.
@@ -43,6 +44,8 @@ func NormalizeSSObfs(v string) string {
 		return ssObfsHTTP
 	case "simple_obfs_tls", "tls", "obfs-tls", "simple-obfs-tls":
 		return ssObfsTLS
+	case "gost_plugin", "gost-plugin", "gost":
+		return ssObfsGost
 	}
 	return ""
 }

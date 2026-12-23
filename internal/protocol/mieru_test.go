@@ -81,6 +81,8 @@ func TestMieruTCPAndUDP(t *testing.T) {
 			}
 			defer conn.Close()
 			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+			// A distant client sends its first bytes later than the server's 150ms sniffing wait.
+			time.Sleep(400 * time.Millisecond)
 			for i := 0; i < 5; i++ {
 				msg := []byte("mieru-" + strconv.Itoa(i))
 				if _, err := conn.Write(msg); err != nil {

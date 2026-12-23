@@ -4,6 +4,13 @@
 
 ---
 
+> 本仓库基于 [xmg665/xoga](https://github.com/xmg665/xoga) v1.3.6，主要改动：
+> - Shadowsocks 支持 `gost-plugin`（WebSocket / mux）
+> - 修复高延迟（RTT 约 150ms 以上）客户端的 Mieru 连接被误判断开
+> - REALITY 不再因客户端时钟不准而拒绝连接
+> - 面板修改 Shadowsocks 插件参数后自动重启监听
+> - 降低 smux 每会话内存占用，更新部分依赖
+
 ## 核心特性与性能优化对比
 
 | 维度 | 原版 `soga` + `soga-cmd` | `xoga` 重构版 |
@@ -63,13 +70,17 @@
 
 ### 1. 标准一键安装
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh)
 ```
+
+**先上传配置、再一键对接**：把填好 `webapi_url` / `webapi_key` / `node_id` 的 `xoga.conf`（以及需要的 `routes.toml`、`dns.yml`、`blockList`、`whiteList`）放进服务器的 `/etc/xoga/`，再执行上面的命令，安装后会自动启动并设为开机自启。目录里其他 `<名称>.conf` 会作为多开实例 `xoga@<名称>` 一起启动。已有的配置文件不会被覆盖。
+
+重复执行同一条命令即为升级（等同 `xoga update`），配置保持不变。
 
 ### 2. 安装同时直接写入节点配置并启动（支持单进程多节点聚合）
 ```bash
 # 对接 V2Board / Xboard
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh) \
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh) \
   type=v2board \
   server_type=vless \
   node_id=1 \
@@ -77,7 +88,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh) \
   webapi_key=your_communication_token
 
 # 对接 SSPanel-UIM（单进程同时聚合承载多个节点）
-bash <(curl -Ls https://raw.githubusercontent.com/xmg665/xoga/main/install.sh) \
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh) \
   type=sspanel-uim \
   server_type=v2ray \
   node_id=781,782,783,784 \
@@ -103,6 +114,8 @@ docker run -d \
   -v /etc/sg/aomen.toml:/etc/soga/routes.toml \
   ghcr.io/xmg665/xoga:latest
 ```
+> 上面的 `ghcr.io/xmg665/xoga` 是上游原版镜像，不含本仓库的补丁；需要补丁版请克隆本仓库后用 `docker build -t xoga .` 自行构建。
+
 更多 `docker-compose.yml`、多开实例（`xoga new`）与迁移示例请阅读 👉 **[docs/DOCKER_AND_SCRIPT_GUIDE.md](docs/DOCKER_AND_SCRIPT_GUIDE.md)**。
 
 ---
@@ -224,7 +237,7 @@ go tool pprof -top -base heap-1.pb.gz heap-2.pb.gz   # 对比两次快照看谁�
 ## 本地源码编译
 
 ```bash
-git clone https://github.com/xmg665/xoga.git
+git clone https://github.com/freecom-dotcom/xoga.git
 cd xoga
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o xoga ./cmd/xoga
 ```

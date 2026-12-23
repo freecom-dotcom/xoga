@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"io"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/enfein/mieru/v3/pkg/appctl/appctlcommon"
 	pb "github.com/enfein/mieru/v3/pkg/appctl/appctlpb"
 	mieruproto "github.com/enfein/mieru/v3/pkg/protocol"
+	"github.com/enfein/mieru/v3/pkg/stderror"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/xmg665/xoga/internal/logger"
@@ -154,6 +156,28 @@ func (s *Server) acceptMieruLoop(mux *mieruproto.Mux) {
 	}
 }
 
+// mieruConn turns mieru's plain-error read/write timeouts into os.ErrDeadlineExceeded. The rest
+// of xoga recognizes timeouts through net.Error; without this, a client that needs more than the
+// 150ms first-payload wait (RTT above ~150ms) was mistaken for a closed connection.
+type mieruConn struct{ net.Conn }
+
+func (c mieruConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	return n, mieruTimeout(err)
+}
+
+func (c mieruConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	return n, mieruTimeout(err)
+}
+
+func mieruTimeout(err error) error {
+	if err != nil && errors.Is(err, stderror.ErrTimeout) {
+		return os.ErrDeadlineExceeded
+	}
+	return err
+}
+
 func (s *Server) handleMieruConn(conn net.Conn) {
 	cid := s.trackConn(conn)
 	if cid == 0 {
@@ -182,6 +206,7 @@ func (s *Server) handleMieruConn(conn net.Conn) {
 		logger.Debugf("mieru: unknown user %q", uc.UserName())
 		return
 	}
+	conn = mieruConn{conn}
 	switch req.Command {
 	case socks5CmdConnect:
 		host := req.DstAddr.FQDN

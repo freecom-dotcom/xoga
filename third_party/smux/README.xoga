@@ -1,0 +1,1 @@
+github.com/xtaci/smux v1.5.63 (MIT), tests removed. Only change: defaultAcceptBacklog 1024->64 and maxShaperSize 1024->32 in session.go, saving about 65 KB per session.
