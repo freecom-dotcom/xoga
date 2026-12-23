@@ -296,3 +296,14 @@ func TestGostPluginMihomo(t *testing.T) {
 		})
 	}
 }
+
+func TestSSObfsNoneIgnoresPanelPlugin(t *testing.T) {
+	s := &Server{spec: &panel.NodeSpec{Protocol: "shadowsocks", SSObfs: "gost_plugin"}, cfg: &config.Config{}}
+	if s.ssObfs() != ssObfsGost {
+		t.Fatal("panel plugin must apply by default")
+	}
+	s.cfg.SSObfs = "none"
+	if v := s.ssObfs(); v != "" {
+		t.Fatalf("ss_obfs=none must serve plain Shadowsocks, got %q", v)
+	}
+}

@@ -54,6 +54,10 @@ func (s *Server) ssObfs() string {
 	if s.spec.Protocol != "shadowsocks" {
 		return ""
 	}
+	switch strings.ToLower(strings.TrimSpace(s.cfg.SSObfs)) {
+	case "none", "off", "plain":
+		return "" // the plugin is terminated in front of xoga (e.g. a local gost)
+	}
 	if v := NormalizeSSObfs(s.cfg.SSObfs); v != "" {
 		return v
 	}
