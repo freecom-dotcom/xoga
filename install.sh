@@ -61,6 +61,33 @@ check_status() {
     return 1
 }
 
+# nolog: 丢弃全部服务日志（小硬盘机器）；log: 恢复日志；不带参数则保持现状
+apply_log_mode() {
+    local d
+    for d in /etc/systemd/system/xoga.service.d /etc/systemd/system/xoga@.service.d; do
+        if [[ "${log_mode}" == "nolog" ]]; then
+            mkdir -p "${d}"
+            printf '[Service]\nStandardOutput=null\nStandardError=null\n' > "${d}/nolog.conf"
+        elif [[ "${log_mode}" == "log" ]]; then
+            rm -f "${d}/nolog.conf"
+            rmdir "${d}" 2>/dev/null || true
+        fi
+    done
+    [[ "${log_mode}" == "nolog" ]] && echo -e "${green}已关闭 xoga 日志${plain}"
+    [[ "${log_mode}" == "log" ]] && echo -e "${green}已恢复 xoga 日志${plain}"
+    return 0
+}
+
+# 排错提示: 日志关闭时 journalctl 没有内容，改为前台运行
+log_hint() {
+    local unit="$1" name="${1#xoga@}"
+    if [[ -f "/etc/systemd/system/${unit%%@*}$([[ ${unit} == *@* ]] && echo @).service.d/nolog.conf" ]]; then
+        echo "日志已关闭，请运行 xoga run -c /etc/xoga/${name}.conf 查看原因 (Ctrl+C 退出)"
+    else
+        echo "请运行 journalctl -u ${unit} -n 50 查看原因"
+    fi
+}
+
 # 配置是否已填好面板地址与密钥
 conf_ready() {
     grep -Eq '^[[:space:]]*webapi_url[[:space:]]*=[[:space:]]*[^[:space:]#]' "$1" 2>/dev/null &&
@@ -90,7 +117,7 @@ start_uploaded_configs() {
         if systemctl is-active --quiet "${unit}"; then
             echo -e "${green}${unit} 启动成功${plain}"
         else
-            echo -e "${red}${unit} 启动失败，请运行 journalctl -u ${unit} -n 50 查看原因${plain}"
+            echo -e "${red}${unit} 启动失败，$(log_hint "${unit}")${plain}"
         fi
     done
 }
@@ -169,6 +196,7 @@ install_xoga() {
 
     cp -f /usr/local/xoga/xoga.service /etc/systemd/system/xoga.service
     cp -f /usr/local/xoga/xoga@.service /etc/systemd/system/xoga@.service
+    apply_log_mode
     systemctl daemon-reload
     if [[ ${is_upgrade} -eq 0 || ${was_default_enabled} -eq 1 ]]; then
         systemctl enable xoga >/dev/null 2>&1 || true
@@ -205,7 +233,7 @@ install_xoga() {
         if check_status; then
             echo -e "${green}xoga 服务已自动重启成功${plain}"
         else
-            echo -e "${yellow}xoga 暂未就绪，请检查配置或运行 xoga log 查看详情${plain}"
+            echo -e "${yellow}xoga 暂未就绪，$(log_hint xoga)${plain}"
         fi
     elif [[ ${#active_tpl_units[@]} -gt 0 ]]; then
         echo -e "${green}已自动重启 ${#active_tpl_units[@]} 个多开实例服务${plain}"
@@ -236,10 +264,13 @@ install_xoga() {
 }
 
 version_arg=""
+log_mode=""
 configs=()
 for arg in "$@"; do
     if [[ "${arg}" == *"="* ]]; then
         configs+=("${arg}")
+    elif [[ "${arg}" == "nolog" || "${arg}" == "log" ]]; then
+        log_mode="${arg}"
     elif [[ -z "${version_arg}" ]]; then
         version_arg="${arg}"
     fi
@@ -256,6 +287,6 @@ if [[ ${#configs[@]} -gt 0 ]]; then
     if check_status; then
         echo -e "${green}xoga 启动成功！${plain}"
     else
-        echo -e "${red}xoga 启动异常，请执行 xoga log 查看详细日志${plain}"
+        echo -e "${red}xoga 启动异常，$(log_hint xoga)${plain}"
     fi
 fi

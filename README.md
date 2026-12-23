@@ -77,6 +77,12 @@ bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/insta
 
 重复执行同一条命令即为升级（等同 `xoga update`），配置保持不变。
 
+**关闭日志（小硬盘机器）**：在命令末尾加 `nolog`，对默认实例和所有多开实例生效；升级时会保留该设置，加 `log` 可恢复。
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/freecom-dotcom/xoga/main/install.sh) nolog
+```
+关闭后 `xoga log` 没有新内容，排错时先 `xoga stop`，再用 `xoga run -c /etc/xoga/xoga.conf` 前台运行查看输出。
+
 ### 2. 安装同时直接写入节点配置并启动（支持单进程多节点聚合）
 ```bash
 # 对接 V2Board / Xboard
