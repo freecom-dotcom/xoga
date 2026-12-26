@@ -14,6 +14,7 @@ import (
 	"github.com/xmg665/xoga/internal/config"
 	"github.com/xmg665/xoga/internal/transport"
 	"github.com/xmg665/xoga/internal/version"
+	"github.com/xmg665/xoga/internal/vlessenc"
 )
 
 const (
@@ -191,6 +192,20 @@ func RunCommand(args []string) int {
 		fmt.Print(cfgPem)
 		fmt.Print(keyPem)
 		return 0
+	case "vlessenc":
+		auth := firstArg(rest)
+		if len(rest) > 1 || (auth != "" && auth != "x25519" && auth != "mlkem768") {
+			fmt.Fprintln(os.Stderr, "用法: xoga vlessenc [x25519|mlkem768]  (认证密钥类型，默认 x25519)")
+			return 1
+		}
+		dec, enc, err := vlessenc.GenerateKeyPair(auth)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		fmt.Printf("decryption: %s\n\nencryption: %s\n", dec, enc)
+		fmt.Fprintln(os.Stderr, "\ndecryption 是服务端私钥，只填面板；encryption 给客户端。两者必须成对使用。")
+		return 0
 	case "diag", "mem", "pprof":
 		return RunDiag(rest)
 	case "list", "ls":
@@ -268,6 +283,7 @@ func PrintUsage() {
 	fmt.Println("xoga config [name] k1=v1 k2=v2    - 快速修改或新增配置项")
 	fmt.Println("xoga diag [--save] [--gc] [addr]  - 内存排查: RSS/堆/goroutine，--save 保存两次快照对比")
 	fmt.Println("xoga ech-keygen <公开域名>         - 生成 ECH 密钥 (ech_server_keys)")
+	fmt.Println("xoga vlessenc [x25519|mlkem768]   - 生成 VLESS 加密密钥对 (decryption / encryption)")
 	fmt.Println("xoga update [version]             - 在线安装/更新 xoga")
 	fmt.Println("xoga uninstall                    - 完全卸载 xoga 及所有实例")
 	fmt.Println("xoga version                      - 查看版本号")
