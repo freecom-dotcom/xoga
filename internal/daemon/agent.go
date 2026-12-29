@@ -205,6 +205,7 @@ func NewAgent(cfg *config.Config) (*Agent, error) {
 	httpCli := panel.NewKeepAliveHTTPClient(maxPerHost)
 
 	remoteRules := setupRemoteRules(cfg, &http.Client{Timeout: 20 * time.Second})
+	warnMissingRuleFiles(cfg)
 
 	dnsRes := dns.NewResolver(cfg.DNSConfigPath, cfg.DNSConfigURL, cfg.DefaultDNS, cfg.DNSStrategy)
 	dnsRes.SetCacheMinutes(cfg.DNSCacheTime)
