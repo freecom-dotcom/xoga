@@ -206,11 +206,18 @@ func splitConnectTarget(hostport string) (string, uint16, bool) {
 	if err != nil {
 		return "", 0, false
 	}
+	host = strings.Trim(host, "[]")
 	port, err := strconv.Atoi(p)
-	if err != nil || port <= 0 || port > 65535 {
+	if err != nil || port < 0 || port > 65535 {
 		return "", 0, false
 	}
-	return strings.Trim(host, "[]"), uint16(port), true
+	if port == 0 {
+		// sing-box and mihomo send UDP-over-TCP as CONNECT <magic host>:0.
+		if uot, _ := isUoTTarget(host); !uot {
+			return "", 0, false
+		}
+	}
+	return host, uint16(port), true
 }
 
 // serveNaive handles one TLS connection of a naive node.
