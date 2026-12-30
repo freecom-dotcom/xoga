@@ -131,7 +131,7 @@ func (c *naiveConn) Write(b []byte) (int, error) { return c.p.write(c.Conn, b) }
 
 // naiveH2Conn is a padded tunnel over one HTTP/2 CONNECT stream.
 type naiveH2Conn struct {
-	body   io.ReadCloser
+	in     *resumeReader
 	w      http.ResponseWriter
 	rc     *http.ResponseController
 	outer  net.Conn
@@ -141,14 +141,20 @@ type naiveH2Conn struct {
 	once   sync.Once
 }
 
-func (c *naiveH2Conn) Read(b []byte) (int, error) {
-	for {
-		n, err := c.p.read(c.body, b)
-		if n > 0 || err != nil || len(b) == 0 {
-			return n, err
+func newNaiveH2Conn(outer net.Conn, w http.ResponseWriter, rc *http.ResponseController, body io.ReadCloser) *naiveH2Conn {
+	c := &naiveH2Conn{w: w, rc: rc, outer: outer, closed: make(chan struct{})}
+	c.in = newResumeReader(func(b []byte) (int, error) {
+		for {
+			n, err := c.p.read(body, b)
+			if n > 0 || err != nil {
+				return n, err
+			}
 		}
-	}
+	}, func() { abortBody(rc, body) })
+	return c
 }
+
+func (c *naiveH2Conn) Read(b []byte) (int, error) { return c.in.Read(b) }
 
 func (c *naiveH2Conn) Write(b []byte) (int, error) {
 	c.wmu.Lock()
@@ -168,7 +174,7 @@ func (c *naiveH2Conn) Write(b []byte) (int, error) {
 func (c *naiveH2Conn) Close() error {
 	c.once.Do(func() {
 		close(c.closed)
-		_ = c.body.Close()
+		_ = c.in.Close()
 	})
 	return nil
 }
@@ -178,7 +184,7 @@ func (c *naiveH2Conn) SetDeadline(t time.Time) error {
 	_ = c.SetReadDeadline(t)
 	return c.SetWriteDeadline(t)
 }
-func (c *naiveH2Conn) SetReadDeadline(t time.Time) error  { return c.rc.SetReadDeadline(t) }
+func (c *naiveH2Conn) SetReadDeadline(t time.Time) error  { return c.in.SetReadDeadline(t) }
 func (c *naiveH2Conn) SetWriteDeadline(t time.Time) error { return c.rc.SetWriteDeadline(t) }
 
 func (s *Server) naiveAuth(h string) *stats.UserEntry {
@@ -264,7 +270,7 @@ func (s *Server) naiveH2Request(outer net.Conn, w http.ResponseWriter, r *http.R
 	if err := rc.Flush(); err != nil {
 		return
 	}
-	c := &naiveH2Conn{body: r.Body, w: w, rc: rc, outer: outer, closed: make(chan struct{})}
+	c := newNaiveH2Conn(outer, w, rc, r.Body)
 	defer c.Close()
 	s.connectAndRelay(c, user, host, port, nil)
 }

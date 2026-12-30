@@ -53,21 +53,28 @@ func (s *Server) serveGRPC(conn net.Conn) {
 		w.WriteHeader(http.StatusOK)
 		rc := http.NewResponseController(w)
 		_ = rc.Flush()
-		gc := &grpcConn{
-			body:   r.Body,
-			w:      w,
-			rc:     rc,
-			multi:  r.URL.Path == multi && multi != tun,
-			local:  conn.LocalAddr(),
-			remote: conn.RemoteAddr(),
-			done:   make(chan struct{}),
-		}
+		gc := newGRPCConn(conn, w, rc, r.Body, r.URL.Path == multi && multi != tun)
 		s.dispatchStream(gc)
 		_ = gc.Close()
 	})})
 }
 
+func newGRPCConn(outer net.Conn, w http.ResponseWriter, rc *http.ResponseController, body io.ReadCloser, multi bool) *grpcConn {
+	g := &grpcConn{
+		body:   body,
+		w:      w,
+		rc:     rc,
+		multi:  multi,
+		local:  outer.LocalAddr(),
+		remote: outer.RemoteAddr(),
+		done:   make(chan struct{}),
+	}
+	g.in = newResumeReader(g.decode, func() { abortBody(rc, body) })
+	return g
+}
+
 type grpcConn struct {
+	in     *resumeReader
 	body   io.ReadCloser
 	w      http.ResponseWriter
 	rc     *http.ResponseController
@@ -75,7 +82,6 @@ type grpcConn struct {
 	local  net.Addr
 	remote net.Addr
 
-	rmu     sync.Mutex
 	pending []byte
 	hdr     [5]byte
 	msg     []byte
@@ -94,9 +100,10 @@ func readUvarint(b []byte) (uint64, int) {
 	return v, n
 }
 
-func (g *grpcConn) Read(p []byte) (int, error) {
-	g.rmu.Lock()
-	defer g.rmu.Unlock()
+func (g *grpcConn) Read(p []byte) (int, error) { return g.in.Read(p) }
+
+// decode returns payload from the gRPC message stream; it runs only on the resumeReader pump.
+func (g *grpcConn) decode(p []byte) (int, error) {
 	for len(g.pending) == 0 {
 		if _, err := io.ReadFull(g.body, g.hdr[:]); err != nil {
 			return 0, err
@@ -186,7 +193,7 @@ func (g *grpcConn) Write(p []byte) (int, error) {
 func (g *grpcConn) Close() error {
 	g.closeOnce.Do(func() {
 		close(g.done)
-		_ = g.body.Close()
+		_ = g.in.Close()
 	})
 	return nil
 }
@@ -194,8 +201,8 @@ func (g *grpcConn) Close() error {
 func (g *grpcConn) LocalAddr() net.Addr  { return g.local }
 func (g *grpcConn) RemoteAddr() net.Addr { return g.remote }
 func (g *grpcConn) SetDeadline(t time.Time) error {
-	_ = g.rc.SetReadDeadline(t)
+	_ = g.SetReadDeadline(t)
 	return g.rc.SetWriteDeadline(t)
 }
-func (g *grpcConn) SetReadDeadline(t time.Time) error  { return g.rc.SetReadDeadline(t) }
+func (g *grpcConn) SetReadDeadline(t time.Time) error  { return g.in.SetReadDeadline(t) }
 func (g *grpcConn) SetWriteDeadline(t time.Time) error { return g.rc.SetWriteDeadline(t) }

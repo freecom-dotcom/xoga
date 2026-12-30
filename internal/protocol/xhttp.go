@@ -246,7 +246,8 @@ func (s *Server) serveXHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		s.xhttpDownload(w, r, outer, r.Body)
+		rc := http.NewResponseController(w)
+		s.xhttpDownload(w, r, outer, newResumeReader(r.Body.Read, func() { abortBody(rc, r.Body) }))
 	case sessionID != "" && r.Method != http.MethodGet && seq == "":
 		// stream-up: the POST body is the whole upload stream.
 		if !allowed("stream-up") {
