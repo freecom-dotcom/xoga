@@ -160,3 +160,43 @@ func abortBody(rc *http.ResponseController, body io.Closer) {
 	_ = rc.SetReadDeadline(time.Unix(1, 0))
 	_ = body.Close()
 }
+
+// writeDeadline gives an HTTP response stream the write-deadline semantics of a net.Conn.
+//
+// On HTTP/2 the deadline is a timer that resets the whole stream when it fires, even if nothing
+// is being written, so an upload whose peer stays silent past the idle timeout would be cut.
+// Here the timer is armed only while a Write is in progress.
+type writeDeadline struct {
+	rc      *http.ResponseController
+	mu      sync.Mutex
+	at      time.Time
+	writing bool
+}
+
+func (d *writeDeadline) set(t time.Time) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.at = t
+	if d.writing || (!t.IsZero() && !t.After(time.Now())) {
+		return d.rc.SetWriteDeadline(t)
+	}
+	return nil
+}
+
+func (d *writeDeadline) begin() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.writing = true
+	if !d.at.IsZero() {
+		_ = d.rc.SetWriteDeadline(d.at)
+	}
+}
+
+func (d *writeDeadline) end() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.writing = false
+	if !d.at.IsZero() {
+		_ = d.rc.SetWriteDeadline(time.Time{})
+	}
+}

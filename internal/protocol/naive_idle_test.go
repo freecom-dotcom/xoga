@@ -28,9 +28,9 @@ func processCPU(t *testing.T) time.Duration {
 	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }
 
-// A download that outlives the idle timeout while the client sends nothing must neither spin
-// the upload loop nor lose what the client uploads afterwards.
-func TestNaiveH2DownloadOnlyPastIdleTimeout(t *testing.T) {
+// A client that stays silent past a read deadline (here the first-payload peek) while the
+// download goes on must neither spin the upload loop nor lose what it uploads afterwards.
+func TestNaiveH2DownloadOnlyPastReadDeadline(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -63,43 +63,7 @@ func TestNaiveH2DownloadOnlyPastIdleTimeout(t *testing.T) {
 		}
 	}()
 
-	cfg := config.Default()
-	cfg.CertMode = "self"
-	tr := stats.NewTracker(cfg)
-	users, _, _, _ := tr.ReconcileUsers([]stats.SyncUserSpec{{ID: 7, UUIDOrPass: "naive-pass", RemainBytes: -1}})
-	port := freeTCPPort(t)
-	spec := &panel.NodeSpec{Protocol: "naive", ListenIP: "127.0.0.1", ServerPort: port, ServerName: "localhost", TLSMode: 1}
-	srv, err := NewServer(cfg, spec, tr, BuildUserIndexForProtocol("naive", users, 0), acl.NewEngine(false, "", "", "", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.testIdleOverride = 200 * time.Millisecond
-	if err := srv.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-
-	tc, err := tls.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tc.Close()
-	cc, err := (&http2.Transport{}).NewClientConn(tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pr, pw := io.Pipe()
-	defer pw.Close()
-	target := ln.Addr().String()
-	req, _ := http.NewRequestWithContext(context.Background(), http.MethodConnect, "https://"+target, pr)
-	req.Host = target
-	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("user:naive-pass")))
-	req.Header.Set("Padding", naivePaddingHeader())
-	resp, err := cc.RoundTrip(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("connect: %v %v", resp, err)
-	}
-	c := &naiveClientConn{r: resp.Body, w: pw}
+	c := dialNaiveH2(t, ln.Addr().String(), 200*time.Millisecond)
 	go func() { _, _ = io.Copy(io.Discard, c) }()
 
 	time.Sleep(500 * time.Millisecond)
@@ -120,5 +84,83 @@ func TestNaiveH2DownloadOnlyPastIdleTimeout(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("upload after idle was lost")
+	}
+}
+
+// dialNaiveH2 starts a naive server and opens a tunnel to target. peek shortens the client-side
+// waits; the TCP relay itself always uses conn_idle_sec, whose smallest accepted value is 15s.
+func dialNaiveH2(t *testing.T, target string, peek time.Duration) *naiveClientConn {
+	t.Helper()
+	cfg := config.Default()
+	cfg.CertMode = "self"
+	cfg.ConnIdleSec = 15
+	tr := stats.NewTracker(cfg)
+	users, _, _, _ := tr.ReconcileUsers([]stats.SyncUserSpec{{ID: 7, UUIDOrPass: "naive-pass", RemainBytes: -1}})
+	port := freeTCPPort(t)
+	spec := &panel.NodeSpec{Protocol: "naive", ListenIP: "127.0.0.1", ServerPort: port, ServerName: "localhost", TLSMode: 1}
+	srv, err := NewServer(cfg, spec, tr, BuildUserIndexForProtocol("naive", users, 0), acl.NewEngine(false, "", "", "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.testIdleOverride = peek
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+
+	tc, err := tls.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tc.Close() })
+	cc, err := (&http2.Transport{}).NewClientConn(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { _ = pw.Close() })
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodConnect, "https://"+target, pr)
+	req.Host = target
+	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("user:naive-pass")))
+	req.Header.Set("Padding", naivePaddingHeader())
+	resp, err := cc.RoundTrip(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("connect: %v %v", resp, err)
+	}
+	c := &naiveClientConn{r: resp.Body, w: pw}
+	return c
+}
+
+// An upload that outlives the idle timeout while the target answers nothing must stay open.
+func TestNaiveH2UploadOnlyPastIdleTimeout(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = c.Write([]byte("hi")) // arms the write deadline once
+		if _, err := io.ReadFull(c, make([]byte, 40)); err == nil {
+			_, _ = c.Write([]byte("done"))
+		}
+	}()
+	c := dialNaiveH2(t, ln.Addr().String(), 0)
+	b := make([]byte, 6)
+	if _, err := io.ReadFull(c, b[:2]); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ { // 18s, past the 15s idle timeout
+		if _, err := c.Write([]byte("u")); err != nil {
+			t.Fatalf("upload cut after %d chunks: %v", i, err)
+		}
+		time.Sleep(450 * time.Millisecond)
+	}
+	if _, err := io.ReadFull(c, b[:4]); err != nil || string(b[:4]) != "done" {
+		t.Fatalf("reply after upload: %q %v", b[:4], err)
 	}
 }

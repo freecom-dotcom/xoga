@@ -319,7 +319,7 @@ func (s *Server) xhttpDownload(w http.ResponseWriter, r *http.Request, outer net
 	if err := rc.Flush(); err != nil {
 		return
 	}
-	c := &xhttpConn{r: up, w: w, rc: rc, outer: outer, reqCtx: r.Context(), closed: make(chan struct{})}
+	c := &xhttpConn{r: up, w: w, rc: rc, wd: writeDeadline{rc: rc}, outer: outer, reqCtx: r.Context(), closed: make(chan struct{})}
 	if outer == nil {
 		c.remote = &net.TCPAddr{}
 		if a, err := net.ResolveTCPAddr("tcp", r.RemoteAddr); err == nil {
@@ -341,6 +341,7 @@ type xhttpConn struct {
 	r      io.Reader
 	w      http.ResponseWriter
 	rc     *http.ResponseController
+	wd     writeDeadline
 	outer  net.Conn
 	remote net.Addr
 	reqCtx context.Context
@@ -369,6 +370,8 @@ func (c *xhttpConn) Write(b []byte) (int, error) {
 		return 0, net.ErrClosed
 	default:
 	}
+	c.wd.begin()
+	defer c.wd.end()
 	n, err := c.w.Write(b)
 	if err == nil {
 		err = c.rc.Flush()
@@ -408,7 +411,7 @@ func (c *xhttpConn) SetReadDeadline(t time.Time) error {
 	}
 	return c.rc.SetReadDeadline(t)
 }
-func (c *xhttpConn) SetWriteDeadline(t time.Time) error { return c.rc.SetWriteDeadline(t) }
+func (c *xhttpConn) SetWriteDeadline(t time.Time) error { return c.wd.set(t) }
 
 // xhttpUpload reassembles packet-up chunks in seq order, or streams a
 // stream-up request body.

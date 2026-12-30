@@ -132,6 +132,7 @@ func (c *naiveConn) Write(b []byte) (int, error) { return c.p.write(c.Conn, b) }
 // naiveH2Conn is a padded tunnel over one HTTP/2 CONNECT stream.
 type naiveH2Conn struct {
 	in     *resumeReader
+	wd     writeDeadline
 	w      http.ResponseWriter
 	rc     *http.ResponseController
 	outer  net.Conn
@@ -142,7 +143,7 @@ type naiveH2Conn struct {
 }
 
 func newNaiveH2Conn(outer net.Conn, w http.ResponseWriter, rc *http.ResponseController, body io.ReadCloser) *naiveH2Conn {
-	c := &naiveH2Conn{w: w, rc: rc, outer: outer, closed: make(chan struct{})}
+	c := &naiveH2Conn{w: w, rc: rc, wd: writeDeadline{rc: rc}, outer: outer, closed: make(chan struct{})}
 	c.in = newResumeReader(func(b []byte) (int, error) {
 		for {
 			n, err := c.p.read(body, b)
@@ -164,6 +165,8 @@ func (c *naiveH2Conn) Write(b []byte) (int, error) {
 		return 0, net.ErrClosed
 	default:
 	}
+	c.wd.begin()
+	defer c.wd.end()
 	n, err := c.p.write(c.w, b)
 	if err == nil {
 		err = c.rc.Flush()
@@ -185,7 +188,7 @@ func (c *naiveH2Conn) SetDeadline(t time.Time) error {
 	return c.SetWriteDeadline(t)
 }
 func (c *naiveH2Conn) SetReadDeadline(t time.Time) error  { return c.in.SetReadDeadline(t) }
-func (c *naiveH2Conn) SetWriteDeadline(t time.Time) error { return c.rc.SetWriteDeadline(t) }
+func (c *naiveH2Conn) SetWriteDeadline(t time.Time) error { return c.wd.set(t) }
 
 func (s *Server) naiveAuth(h string) *stats.UserEntry {
 	const prefix = "basic "

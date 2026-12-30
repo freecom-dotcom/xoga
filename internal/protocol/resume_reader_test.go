@@ -30,7 +30,7 @@ func TestH2StreamsResumeAfterReadTimeout(t *testing.T) {
 		}},
 		"xhttp": {hello, func(o net.Conn, w http.ResponseWriter, rc *http.ResponseController, r *http.Request) net.Conn {
 			up := newResumeReader(r.Body.Read, func() { abortBody(rc, r.Body) })
-			return &xhttpConn{r: up, w: w, rc: rc, outer: o, reqCtx: r.Context(), closed: make(chan struct{})}
+			return &xhttpConn{r: up, w: w, rc: rc, wd: writeDeadline{rc: rc}, outer: o, reqCtx: r.Context(), closed: make(chan struct{})}
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -52,6 +52,11 @@ func TestH2StreamsResumeAfterReadTimeout(t *testing.T) {
 					_ = rc.Flush()
 					c := tc.conn(outer, w, rc, r)
 					result <- func() error {
+						// An expired write deadline must not reset a stream that is not writing.
+						_ = c.SetWriteDeadline(time.Now().Add(80 * time.Millisecond))
+						if _, err := c.Write([]byte("x")); err != nil {
+							return err
+						}
 						b := make([]byte, 16)
 						for i := 0; i < 3; i++ {
 							at := time.Now()
@@ -76,6 +81,10 @@ func TestH2StreamsResumeAfterReadTimeout(t *testing.T) {
 						_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
 						if _, err := io.ReadFull(c, b[:len(want)]); err != nil || string(b[:len(want)]) != want {
 							return errors.New("data after timeout: " + string(b[:len(want)]))
+						}
+						_ = c.SetWriteDeadline(time.Now().Add(time.Second))
+						if _, err := c.Write([]byte("x")); err != nil {
+							return errors.New("write after an idle deadline: " + err.Error())
 						}
 						// A deadline set while Read waits must interrupt it.
 						_ = c.SetReadDeadline(time.Time{})

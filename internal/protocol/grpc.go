@@ -64,6 +64,7 @@ func newGRPCConn(outer net.Conn, w http.ResponseWriter, rc *http.ResponseControl
 		body:   body,
 		w:      w,
 		rc:     rc,
+		wd:     writeDeadline{rc: rc},
 		multi:  multi,
 		local:  outer.LocalAddr(),
 		remote: outer.RemoteAddr(),
@@ -75,6 +76,7 @@ func newGRPCConn(outer net.Conn, w http.ResponseWriter, rc *http.ResponseControl
 
 type grpcConn struct {
 	in     *resumeReader
+	wd     writeDeadline
 	body   io.ReadCloser
 	w      http.ResponseWriter
 	rc     *http.ResponseController
@@ -164,6 +166,8 @@ func (g *grpcConn) Write(p []byte) (int, error) {
 		return 0, net.ErrClosed
 	default:
 	}
+	g.wd.begin()
+	defer g.wd.end()
 	total := 0
 	for len(p) > 0 {
 		chunk := p
@@ -202,7 +206,7 @@ func (g *grpcConn) LocalAddr() net.Addr  { return g.local }
 func (g *grpcConn) RemoteAddr() net.Addr { return g.remote }
 func (g *grpcConn) SetDeadline(t time.Time) error {
 	_ = g.SetReadDeadline(t)
-	return g.rc.SetWriteDeadline(t)
+	return g.SetWriteDeadline(t)
 }
 func (g *grpcConn) SetReadDeadline(t time.Time) error  { return g.in.SetReadDeadline(t) }
-func (g *grpcConn) SetWriteDeadline(t time.Time) error { return g.rc.SetWriteDeadline(t) }
+func (g *grpcConn) SetWriteDeadline(t time.Time) error { return g.wd.set(t) }
